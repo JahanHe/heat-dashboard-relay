@@ -1,0 +1,37 @@
+server {
+    listen 443 ssl;
+    server_name @HOST@;
+    if ($host != @HOST@) { return 421; }
+    ssl_certificate @CERT@;
+    ssl_certificate_key @KEY@;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log off;
+    client_max_body_size 32m;
+    location = /_heat_ready {
+        default_type text/plain;
+        add_header Cache-Control "no-store";
+        return 200 "heat-link-v2\n@PUB@\n@CLIENT@\n";
+    }
+    location / {
+        proxy_pass http://127.0.0.1:18764;
+        proxy_http_version 1.1;
+        proxy_set_header Host @HOST@;
+        proxy_set_header Connection "";
+        proxy_redirect off;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_cache off;
+        proxy_next_upstream off;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 190s;
+        proxy_send_timeout 190s;
+        proxy_intercept_errors on;
+        error_page 502 503 504 =503 @offline;
+    }
+    location @offline {
+        default_type text/plain;
+        charset utf-8;
+        add_header Cache-Control "no-store" always;
+        return 503 "工作台暂时离线，请稍后再试。";
+    }
+}

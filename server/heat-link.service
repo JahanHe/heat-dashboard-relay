@@ -1,0 +1,11 @@
+[Unit]
+Description=Heat dashboard SSH forwarding only
+After=network.target
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/sshd -t -f /etc/heat-link/relay.conf
+ExecStart=/usr/sbin/sshd -D -e -f /etc/heat-link/relay.conf
+Restart=on-failure
+RestartSec=10
+[Install]
+WantedBy=multi-user.target
