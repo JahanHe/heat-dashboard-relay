@@ -1,0 +1,6 @@
+{
+  "name": "heat-fc",
+  "private": true,
+  "scripts": { "start": "node server.cjs", "test": "node --test ../test/fc.test.cjs" },
+  "dependencies": { "ws": "8.23.4" }
+}

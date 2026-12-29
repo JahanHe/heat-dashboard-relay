@@ -7,6 +7,10 @@ const form=`<!doctype html><html lang="zh"><meta charset=utf-8><meta name=viewpo
 let attempts=0;
 setInterval(()=>attempts=0,60000).unref();
 module.exports=function serve(upstream,remote){
+ const base=remote.base||'/';
+ const cookieName=remote.base?'__Secure-heat-fc':'__Host-heat';
+ const sessionCookie=new RegExp('(?:^|; *)'+cookieName+'=([a-f0-9]{64})(?:;|$)');
+ const loginForm=form.replace('action=/login','action='+base+'login');
  return http.createServer(async(req,res)=>{
  if(req.socket.localAddress!=='127.0.0.1'||req.socket.remoteAddress!=='127.0.0.1'||remote.origin!=='https://'+req.headers.host){
   res.writeHead(403);return res.end();
@@ -17,22 +21,22 @@ module.exports=function serve(upstream,remote){
  res.setHeader('X-Content-Type-Options','nosniff');
  res.setHeader('Referrer-Policy','same-origin');
  try{
-  if(req.method==='GET'&&req.url==='/login'){res.setHeader('Location','/');return send(303)}
+  if(req.method==='GET'&&req.url==='/login'){res.setHeader('Location',base);return send(303)}
   if(req.method==='POST'&&req.headers.origin!==remote.origin)return send(403,'无法验证页面来源，请重新打开工作台首页登录。');
   if(req.method==='POST'&&req.url==='/login'){
    if(++attempts>40)return send(429,'请稍后再试');
    let body='';
    for await(const part of req){body+=part;if(body.length>1024)return send(400)}
-   if(new URLSearchParams(body).get('p')!==password)return send(401,form.replace('访问密码','密码错误，请重新输入'),'text/html');
+   if(new URLSearchParams(body).get('p')!==password)return send(401,loginForm.replace('访问密码','密码错误，请重新输入'),'text/html');
    for(const [id,until] of sessions)if(until<=Date.now())sessions.delete(id);
    const id=crypto.randomBytes(32).toString('hex');
    sessions.set(id,Date.now()+lifetime);
-   res.setHeader('Set-Cookie','__Host-heat='+id+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+lifetime/1000);
-   res.setHeader('Location','/');return send(303);
+   res.setHeader('Set-Cookie',cookieName+'='+id+'; HttpOnly; Secure; SameSite=Lax; Path='+base+'; Max-Age='+lifetime/1000);
+   res.setHeader('Location',base);return send(303);
   }
   if(!['GET','POST'].includes(req.method))return send(405);
-  const id=req.headers.cookie?.match(/(?:^|; *)__Host-heat=([a-f0-9]{64})(?:;|$)/)?.[1];
-  if(!(sessions.get(id)>Date.now()))return req.url==='/'?send(200,form,'text/html'):send(401);
+  const id=req.headers.cookie?.match(sessionCookie)?.[1];
+  if(!(sessions.get(id)>Date.now()))return req.url==='/'?send(200,loginForm,'text/html'):send(401);
   if(!/^\/[a-zA-Z.]*([?].*)?$/.test(req.url))return send(400);
    const routes=req.method==='GET'?['/','/app.js','/panel.js','/state','/events','/data','/audience']:
     ['/refresh','/settings','/task','/runTask','/start','/stopFull','/resume','/pause','/identify','/official','/export'];

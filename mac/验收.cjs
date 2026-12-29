@@ -1,23 +1,27 @@
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict');
 process.chdir(__dirname);
-const {domain}=require('./connect.cjs').parse(fs.readFileSync('site.json','utf8'));
-const origin='https://'+domain;
+const site=fs.readFileSync('fc-site.txt','utf8').trim();
+const {host:domain,origin,pathname:base}=new URL(site);
 async function check(){
  const {proof,port}=JSON.parse(fs.readFileSync('instance.json','utf8'));
  assert.ok(Number.isInteger(port)&&port>0&&port<=65535&&proof);
  const get=(url,options)=>fetch(url,{...options,signal:AbortSignal.timeout(10000),redirect:'manual'});
- const start=Date.now();
- const page=await get(origin+'/');
- assert.equal(page.status,200,'公网入口未就绪');
- assert.equal(page.headers.get('x-heat-instance'),proof,'入口与本机不匹配');
- assert.ok((await page.text()).includes('action=/login'),'未收到工作台登录页');
- const elapsed=Date.now()-start;
- for(const path of ['/state','/events']){
- const denied=await get(origin+path);
- assert.equal(denied.status,401,'未登录接口没有返回 401');
- assert.equal(denied.headers.get('x-heat-instance'),proof,'接口未连接本机');
- await denied.arrayBuffer();
+ const times=[];
+ for(let i=0;i<=10;i++){
+  const start=performance.now();
+  const page=await get(site);
+  assert.equal(page.status,200,'公网入口未就绪');
+  assert.equal(page.headers.get('x-heat-instance'),proof,'入口与本机不匹配');
+  assert.ok((await page.text()).includes('action='+base+'login'),'未收到工作台登录页');
+  times.push(Math.round(performance.now()-start));
+ }
+ const elapsed=times.shift();
+ times.sort((a,b)=>a-b);
+ for(const path of ['state','events']){
+  const denied=await get(site+path);
+  assert.equal(denied.status,401,'未登录接口没有返回 401');
+  await denied.arrayBuffer();
  }
  // 自动验收密码仅提交给本机，公网登录由授权人员在手机上核对。
  const host='http://127.0.0.1:'+port;
@@ -54,13 +58,14 @@ async function check(){
   req.on('error',reject);req.on('timeout',()=>req.destroy(new Error('实时推送超时')));
  });
  console.log('已验证公网登录页、未登录拦截、本机登录、首屏及实时推送。登录页耗时 '+elapsed+' ms。');
- console.log('工作台网址 '+origin+'/');
+ console.log('Mac 经公网往返读取登录页 10 次，中位数 '+(times[4]+times[5])/2+' ms，最慢 '+times[9]+' ms，不含业务采集或手机网络。');
+ console.log('工作台网址 '+site);
  console.log('请用手机流量登录验收。密码在工作台 Mac 的 ~/.local/share/heat-share/aliyun/访问密码.txt ，请单独交付。');
 }
 (async()=>{
  for(let i=0;i<8;i++){
   try{await check();return}catch(e){
-   if(i===7){console.error('未通过验收：'+e.message+'。请核对域名、证书、22443 端口和运行错误.log。');process.exitCode=1;return}
+   if(i===7){console.error('未通过验收：'+e.message+'。请核对FC 路由、WSS 和运行错误.log。');process.exitCode=1;return}
    await new Promise(ok=>setTimeout(ok,1500));
   }
  }

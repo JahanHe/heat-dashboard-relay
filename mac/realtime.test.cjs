@@ -80,14 +80,14 @@ test('页面首屏复用、事件乱序、版本去重和断线降级',async()=>
  const document={visibilityState:'visible',addEventListener,querySelector:()=>null,
   getElementById:id=>nodes[id]??={options:[],dataset:{},classList:{toggle(){},remove(){}},add(){},setAttribute(){},addEventListener(){},replaceChildren(){},querySelectorAll:()=>[]}};
  let stream;
- class EventSource{constructor(){stream=this}close(){this.closed=true}}
+ class EventSource{constructor(url){assert.equal(url,'./events');stream=this}close(){this.closed=true}}
  const state={serial:1,revision:10,days:1,minutes:30,busy:false,current:{k:1,checked:1}};
  const report={tasks:[{t:2,k:1,preview:{key:'a',pick:{key:'today'},html:'第一版'}}],accounts:[{k:1}],version:'v1',orders:[],batches:[],revision:10};
  const initialData={'/state':JSON.stringify(state),'/data?summary=1':JSON.stringify(report)};
  const ctx=require('node:vm').createContext({initialData,document,window:{addEventListener,EventSource},EventSource,
   location:{origin:'https://test.example'},Option:class{},ResizeObserver:class{observe(){}},AbortSignal,URLSearchParams,
   setTimeout(){},clearTimeout(){},fetch:async(url,options)=>{
-   calls.push([url,options.method||'GET']);return {ok:true,json:async()=>url==='/state'?state:report};
+   calls.push([url,options.method||'GET']);return {ok:true,json:async()=>url==='./state'?state:report};
   }});
  for(const file of ['app.js','panel.js'])require('node:vm').runInContext(fs.readFileSync(path.join(app,file),'utf8'),ctx);
  const wait=()=>new Promise(r=>setImmediate(r)),send=s=>stream.onmessage({data:JSON.stringify(s)});
@@ -99,8 +99,8 @@ test('页面首屏复用、事件乱序、版本去重和断线降级',async()=>
  report.revision=11;report.version='v2';report.tasks[0].preview.html='第二版';
  send(state);send(state);await wait();
  assert.equal(nodes.taskCards.innerHTML,'第二版');
- assert.deepEqual(calls,[['/data?summary=1&since=v1','GET']]);
- stream.onerror();await wait();assert.equal(stream.closed,true);assert.deepEqual(calls[1],['/state','GET']);
+ assert.deepEqual(calls,[['./data?summary=1&since=v1','GET']]);
+ stream.onerror();await wait();assert.equal(stream.closed,true);assert.deepEqual(calls[1],['./state','GET']);
  handlers.online();assert.ok(!stream.closed);send(state);await wait();
  assert.equal(calls.length,2);handlers.pagehide();
 });

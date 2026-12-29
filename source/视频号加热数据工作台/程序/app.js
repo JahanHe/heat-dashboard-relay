@@ -6,8 +6,8 @@ async function api(url,post=false,body){
  if(!post&&typeof initialData!=='undefined'&&Object.hasOwn(initialData,url)){
   const value=initialData[url];delete initialData[url];return JSON.parse(value);
  }
- const r=await fetch(url,post?{method:'POST',headers:{'X-Heat':'1'},body}:url==='/state'?{signal:AbortSignal.timeout(7000)}:{});
- if(r.status===401){location.replace('/');throw Error('请重新登录')}
+ const r=await fetch('.'+url,post?{method:'POST',headers:{'X-Heat':'1'},body}:url==='/state'?{signal:AbortSignal.timeout(7000)}:{});
+ if(r.status===401){location.replace('./');throw Error('请重新登录')}
  const x=await r.json();
  if(!r.ok)throw Error(x.error||'本机数据服务不可用');return x;
 }
@@ -98,7 +98,7 @@ function connect(){
  if(document.visibilityState==='hidden')return;
  if(!window.EventSource)return poll();
  if(!state&&typeof initialData!=='undefined')poll();
- const source=stream=new EventSource('/events');
+ const source=stream=new EventSource('./events');
  function fallback(){
   if(stream!==source)return;
   stopStream();poll();retry=setTimeout(connect,4000);
