@@ -2,7 +2,7 @@
 
 **技术同事或部署 AI 请直接读 [服务端部署说明](server/README.md)，只部署 `server/`。** 由公司运维选可用的阿里云 ECS、分配子域名、配置 HTTPS、部署并验收。无需登录工作台 Mac。
 
-1. 先在 [Issues](../../issues) 记录接手人、拟用方案和进度。需要调整脚本时请提 Pull Request，确认后再部署。
+1. 先在 [联调讨论帖](https://github.com/JahanHe/heat-dashboard-relay/issues/1) 记录接手人、拟用方案和进度。需要调整脚本时请提 Pull Request，确认后再部署。
 2. 在可信主机上检查脚本，在授权环境部署。运行 `bash server/verify.sh heat.example.com`，把示例替换为实际域名。
 3. 验收通过后交付一个 HTTPS 根网址。工作台侧负责配对和联调。接通前访问首页可能显示 503。
 4. 联调时用手机移动网络验证登录和首屏，两台设备核对同一次更新的进度及完成结果，记录延迟、断线恢复和异常。无需建单或支付。
@@ -15,3 +15,22 @@
 - 工作台主动连接同一域名的 TCP 22443。保留 `/_heat_ready`、`heat-link-v2`、本仓库的设备公钥、服务器主机公钥和回环转发约定。变更前先对齐两端。
 - 网页用同源 `GET /events` 接收进度和版本变化。网关须支持 SSE 流式返回、传递 Cookie 和原始 Origin，关闭代理重试，保持长连接。仅在数据变化时读取更新。官网采集周期与推送延迟分别测量。
 - GitHub 只用于代码和沟通，不承载在线工作台或实时业务数据。拥有仓库链接不会获得工作台登录权限。
+
+## 代码与离线测试
+
+| 目录 | 用途 |
+| --- | --- |
+| [server](server/) | 云端唯一要部署的目录。含设备公钥、Nginx、受限 SSH 服务、安装与验收脚本 |
+| [mac](mac/) | 工作台侧的连接、登录验证、首屏压缩、实时转发、验收及离线测试。lan 子目录仅用于原局域网分享 |
+| [source](source/) | 本机工作台、页面、采集模块和相关依赖的脱敏源码。保留测试与第三方许可。云端无需安装 |
+
+公开版本使用示例账号、示例设备名和局域网配置。请勿用公开版本的历史关联规则覆盖生产数据。工作台所需的本机密钥、浏览器会话、访问密码和数据库均不在仓库内。访问密码持有者可看多个账号的数据并操作采集任务。支付和分享管理仅限本机。
+
+使用支持内置 SQLite 的 Node.js 环境，在仓库根目录运行。已在 Node.js 23.11 上验证下列离线测试，使用模拟账号和临时数据，不连接真实投放账号。
+
+```bash
+node --test mac/test.cjs mac/realtime.test.cjs
+cd source/视频号加热数据工作台/程序
+node check.cjs
+node --test all.test.cjs audience.test.cjs goods.test.cjs history.test.cjs mixed-warning.test.cjs task-db.test.cjs task-service.test.cjs lan.test.cjs
+```

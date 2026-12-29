@@ -1,0 +1,60 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+test('分享关闭时可独立改密，输入错误保留原密码',async t=>{
+ const home=fs.mkdtempSync(path.join(os.tmpdir(),'lan-'));
+ t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ const dir=path.join(home,'.local/share/heat-share');
+ fs.mkdirSync(dir,{recursive:true});
+ t.mock.method(os,'homedir',()=>home);
+ const cp=require('node:child_process'),original=cp.execFile;
+ cp.execFile=(...args)=>args.at(-1)(new Error('off'));
+ t.after(()=>{cp.execFile=original});
+ const lan=require('./lan.cjs');
+ const call=(action,password)=>lan([JSON.stringify({action,password})]);
+ assert.equal((await call('password','local-demo-123')).enabled,false);
+ await assert.rejects(call('password','123'),/密码/);
+ assert.equal((await call('show')).password,'local-demo-123');
+ assert.equal(fs.statSync(path.join(dir,'访问密码.txt')).mode&0o777,0o600);
+});
+test('开启期间更换密码后，旧登录和旧密码均失效',async t=>{
+ const home=fs.mkdtempSync(path.join(os.tmpdir(),'lan-')),dir=path.join(home,'.local/share/heat-share');
+ fs.mkdirSync(dir,{recursive:true});
+ const file=path.join(dir,'访问密码.txt');
+ fs.writeFileSync(file,'old-test-password');
+ const cp=require('node:child_process'),original=cp.execFile,prev=process.cwd();
+ const script=path.resolve(__dirname,'../../../mac/lan/share.cjs');
+ const lanPath=require.resolve('./lan.cjs');
+ let server;
+ t.after(()=>{server?.close();cp.execFile=original;process.chdir(prev);fs.rmSync(home,{recursive:true,force:true})});
+ t.mock.method(os,'homedir',()=>home);
+ process.chdir(dir);
+ async function start(){
+  delete require.cache[script];
+  server=require(script)(27865,17863);
+  await new Promise(resolve=>server.listen(27865,'127.0.0.1',resolve));
+ }
+ await start();
+ cp.execFile=(cmd,...args)=>{
+  const cb=args.at(-1);
+  if(cmd.endsWith('关闭分享.command'))return server.close(()=>cb(null,''));
+  if(cmd.endsWith('开启分享.command'))return void start().then(()=>cb(null,''),cb);
+  cb(null,{stdout:'"PID"'});
+ };
+ delete require.cache[lanPath];
+ const lan=require(lanPath),origin='http://127.0.0.1:27865';
+ const login=p=>fetch(origin+'/login',{method:'POST',headers:{origin},body:new URLSearchParams({p}),redirect:'manual'});
+ const r=await login('old-test-password');
+ assert.equal(r.status,303);
+ const cookie=r.headers.get('set-cookie').split(';')[0];
+ assert.match(r.headers.get('set-cookie'),/Max-Age=31536000/);
+ await new Promise(ok=>server.close(ok));
+ await start();
+ const again=await fetch(origin+'/',{headers:{cookie}});
+ assert.equal(again.status,200);
+ assert.match(again.headers.get('set-cookie'),/Max-Age=31536000/);
+ await again.text();
+ await lan([JSON.stringify({action:'password',password:'新密码测试1234'})]);
+ assert.equal((await fetch(origin+'/state',{headers:{cookie}})).status,401);
+ assert.equal((await login('old-test-password')).status,401);
+ assert.equal((await login('新密码测试1234')).status,303);
+});

@@ -1,0 +1,56 @@
+'use strict';
+const assert=require('node:assert/strict'),{mock}=require('node:test');
+const {open,day}=require('./db.cjs'),{service}=require('./server.cjs');
+(async()=>{
+ const s=open(':memory:');s.backup=()=>{};
+ const a={name:'公司',id:'1',channel:'甲'},b={...a,id:'2',channel:'乙'};
+ const k=s.identify(a),kb=s.identify(b);
+ const t=s.setTask({name:'商品',k,keyword:'课',days:14,minutes:60,enabled:1});
+ s.sql('insert into products values(?,?,?)').run(t,'123','商品');
+ s.setTask({name:'视频',k,keyword:'样本',days:7});
+ s.setTask({name:'其他账户',k:kb});
+ let current=a,fail=false;
+ const calls=[];
+ const {action,state,check}=service(s,async opt=>{
+  if(fail)throw Object.assign(Error('timeout'),{name:'TimeoutError'});
+  calls.push(opt);assert.deepEqual(opt.products.map(v=>v.t),[t]);
+  const o={day:day(),status:'已结束',c:500,name:'额外读取',id:'1_3'};
+  assert(opt.needsDetail(o));
+  const orders=[{...o,id:'1_1',name:'课'},{...o,id:'1_2',name:'样本'},o];
+  return {account:a,at:Date.now(),orders,source:'测试',productRuns:[{t,record:{productId:'123',orders:[orders[0]],at:Date.now()}}]};
+ },async()=>current);
+ const finish=()=>new Promise(setImmediate);
+ mock.timers.enable({apis:['setTimeout','Date'],now:Date.now()});
+ try{
+  await check();
+  assert.throws(()=>action('refresh',{k:kb}));
+  assert.throws(()=>action('start',{minutes:1441,k}));
+  assert.throws(()=>action('start',{k,nextFull:Date.now()-1}));
+  action('start',{k,nextFull:Date.now()+30000});
+  assert.equal(state.nextFull,Date.now()+30000);assert.equal(calls.length,0);
+  action('stopFull',{k});
+  action('refresh',{k});assert.throws(()=>action('refresh',{k}));await finish();
+  assert.equal(s.read().length,3);assert.equal(s.productData(t).at,Date.now());
+  assert(!state.running);assert(!calls[0].automatic);
+  assert.deepEqual(s.tasks().map(x=>x.lastAt),[Date.now(),Date.now(),null]);
+  mock.timers.tick(1000);action('start',{minutes:60,k});await finish();
+  assert.equal(state.nextFull,Date.now()+3600000);
+  mock.timers.tick(3600000);await finish();assert.equal(calls.length,3);
+  assert.equal(s.read().length,3);assert.equal(s.productData(t).at,Date.now());
+  action('settings',{minutes:1,k});mock.timers.tick(60000);await finish();
+  assert.equal(calls.length,4);action('stopFull',{k});mock.timers.tick(60000);await finish();
+  assert.equal(calls.length,4);assert(!state.running);assert.equal(state.taskTimers,1);
+  assert.equal(s.tasks()[2].lastAt,null);
+  action('start',{minutes:1,k});assert(state.busy);
+  assert.throws(()=>action('stopFull',{k:kb}));
+  action('stopFull',{k});assert(state.busy);await finish();
+  assert(!state.running);assert.equal(s.productData(t).at,Date.now());
+  mock.timers.tick(60000);await finish();assert.equal(calls.length,5);
+  fail=true;action('refresh',{k});await finish();
+  assert.equal(state.current.k,k);assert(state.hold);assert(!state.next);
+  current=b;await check();assert(!state.hold);assert.equal(state.minutes,30);
+  current=a;await check();assert(state.hold);assert.equal(state.minutes,1);
+  action('resume');assert(!state.hold);assert(state.next);
+  console.log('全户任务与订单、手动、小时/分钟定时、去重、独立停止及跨户隔离通过');
+ }finally{mock.timers.reset();s.db.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});
